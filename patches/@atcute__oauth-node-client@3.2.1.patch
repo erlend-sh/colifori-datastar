@@ -1,0 +1,12 @@
+diff --git a/dist/constants.js b/dist/constants.js
+index 570bd24f67c61bde3217b9d356f28499529547f1..9e131602288befbc3120283359510a6cf246dce7 100644
+--- a/dist/constants.js
++++ b/dist/constants.js
+@@ -2,6 +2,6 @@ export const JSON_MIME = /^application\/json(;|$)/;
+ export const AS_METADATA_MAX_SIZE = 8 * 1024;
+ export const PR_METADATA_MAX_SIZE = 1024;
+ export const CLIENT_METADATA_MAX_SIZE = 16 * 1024;
+-export const TOKEN_RESPONSE_MAX_SIZE = 8 * 1024;
++export const TOKEN_RESPONSE_MAX_SIZE = 64 * 1024; // 64KB: Colibri permission sets expand into long scope strings
+ export const PAR_RESPONSE_MAX_SIZE = 1024;
+ export const ERROR_RESPONSE_MAX_SIZE = 8 * 1024;

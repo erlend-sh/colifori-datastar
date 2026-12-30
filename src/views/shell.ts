@@ -1,11 +1,12 @@
 // The document around a page: the sidebar, the content card and the right strip.
 import { cls, html, type Html } from '../lib/html.ts';
 import { icon } from './icon.ts';
-import { channelIcon, search } from './parts.ts';
+import { avatar, channelIcon, search } from './parts.ts';
+import { displayName } from '../lib/names.ts';
 import { channelHref, spaceKey } from '../lib/space.ts';
 import { MY_CHANNELS } from '../lib/env.ts';
 import type { Section } from '../lib/forum.ts';
-import type { ChannelView, CommunityView } from '../lib/types.ts';
+import type { ChannelView, CommunityView, ProfileView } from '../lib/types.ts';
 
 export interface SidebarState {
 	community: CommunityView;
@@ -17,6 +18,19 @@ export interface SidebarState {
 	/** The page it stands beside: its address, and the channel it belongs to. */
 	path: string;
 	channel?: string;
+	signInEnabled: boolean;
+	/** The signed-in member. */
+	viewer?: ProfileView;
+	/** Whether they have joined the community on Colibri. */
+	joined?: boolean;
+}
+
+/** The box at the sidebar's foot: who you are here. */
+function me({ viewer, signInEnabled, path }: SidebarState) {
+	if (viewer) return html`<a class="me-link" href="/u/${viewer.handle}">${avatar(viewer, 32)}<span class="who"><b>${displayName(viewer)}</b><span>@${viewer.handle}</span></span></a>
+		<form method="POST" action="/logout"><button class="btn ghost small">Sign out</button></form>`;
+	if (signInEnabled) return html`<a class="btn primary signin" href="/login?returnTo=${encodeURIComponent(path.startsWith("/login") ? "/" : path)}">Sign in</a>`;
+	return html`<span class="who"><span>Reading as a guest</span></span>`;
 }
 
 /** The sidebar: My channels by default, the rest behind "show all" or the switch beside My channels. */
@@ -62,7 +76,8 @@ export function sidebar(s: SidebarState) {
 		${sections.map((x) => x.name ? folding(x.key, x.name, x.channels) : html`<div class="gap"></div>${x.channels.map(item)}`)}
 		${!!mine.length && every.length > mine.length && allForm(html`<button class="side-all">${showAll ? 'show fewer' : `show all ${every.length} channels`}</button>`)}
 	</nav>
-	<div class="me"><span class="who"><span>Reading as a guest</span></span></div>
+	<div class="me">${me(s)}</div>
+	${s.viewer && !s.joined && html`<p class="side-note">You haven't joined this community on Colibri yet, so you see what guests see. <a href="https://colibri.social/app/c/${s.community.did}/">Join it there</a>.</p>`}
 	<a class="privacy-link narrow" href="/privacy">Privacy</a>
 </aside>`;
 }
@@ -74,6 +89,8 @@ export interface DocumentOptions {
 	main: Html;
 	/** The address of the page's live stream, and the version of `main` it starts from. */
 	live?: { href: string; version: string };
+	/** Who it is drawn for: a mark of the session, or empty for a guest. */
+	me?: string;
 	/** Left out when the community can't be read. */
 	side?: SidebarState;
 	index: boolean;
@@ -97,7 +114,7 @@ export const document = (o: DocumentOptions) => html`<!doctype html>
 	<script type="module" src="${o.assets('datastar.js')}"></script>
 	<script type="speculationrules">{"prefetch":[{"where":{"href_matches":"/*"},"eagerness":"moderate"}]}</script>
 </head>
-<body data-signals="${JSON.stringify({ v: o.live?.version ?? '', _drawer: false, _copied: false, _focused: '', _picked: '' })}">
+<body data-signals="${JSON.stringify({ v: o.live?.version ?? '', me: o.me ?? '', _drawer: false, _copied: false, _focused: '', _picked: '' })}">
 	<a class="skip" href="#main">Skip to content</a>
 	<div class="shell">
 		${o.side ? sidebar(o.side) : html`<aside></aside>`}

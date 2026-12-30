@@ -1,6 +1,8 @@
 // The server's settings. The names and defaults are colifori's, so the same .env runs both.
 const env = process.env;
 
+/** `node src/server.ts` on your own computer: sign-in uses atproto's loopback client and needs no setup. */
+export const DEV = env.NODE_ENV !== 'production';
 export const PORT = Number(env.PORT || 3000);
 
 /** The Colibri community this forum shows, and its managing AppView. */
@@ -24,3 +26,13 @@ export const MY_CHANNELS = (env.MY_CHANNELS || '3n4zt4jcw462p,3n527ri6al52p,3n52
 
 /** How long a public read is reused, and how often an open page is checked for changes, in milliseconds. */
 export const READ_CACHE_MS = Number(env.READ_CACHE_MS || 2000);
+
+/** Signing in. In production all three are needed, or the forum is read-only: its public https URL, the secret
+ *  that signs session cookies, and the OAuth client's private key (a JSON-encoded JWK). `pnpm keys` makes the last two. */
+export const PUBLIC_URL = env.PUBLIC_URL?.replace(/\/+$/, '') || undefined;
+export const SESSION_SECRET = env.SESSION_SECRET || undefined;
+export const OAUTH_PRIVATE_KEY = env.OAUTH_PRIVATE_KEY || undefined;
+/** Where signed-in sessions are kept. A persistent volume in production. */
+export const DATA_DIR = env.DATA_DIR || 'data';
+/** The directory of did:plc identities. */
+export const PLC_URL = env.PLC_URL || 'https://plc.directory';

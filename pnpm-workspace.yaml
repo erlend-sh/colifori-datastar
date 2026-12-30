@@ -1,0 +1,2 @@
+patchedDependencies:
+  '@atcute/oauth-node-client@3.2.1': patches/@atcute__oauth-node-client@3.2.1.patch
