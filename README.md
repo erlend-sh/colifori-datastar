@@ -1,0 +1,54 @@
+# colifori-datastar
+
+A trial rewrite of [colifori](https://github.com/erlend-sh/colifori) with [Datastar](https://data-star.dev) in place of SvelteKit. It shows the same [Colibri](https://colibri.social/docs/developers/) community with the same design, read-only: index, channels, chat, threads and profiles.
+
+Live at https://colifori-datastar-production.up.railway.app, next to the [SvelteKit demo](https://atmo-board-production.up.railway.app).
+
+## How it works
+
+Colibri is the backend, as in colifori. A small Node server reads it through the reader account and sends finished HTML; there is no JSON API, no client-side router and no build step.
+
+- **Pages** are functions from an address to a `<main>` element (`src/pages.ts`), written with an escaping `html` template tag (`src/lib/html.ts`).
+- **Live updates** come over one stream per open page (`src/lib/live.ts`). The server renders the page again every 2 seconds and sends `<main>` only when it changed; Datastar morphs it in, so scroll position and hover state survive. Everyone on the same page shares one render, and Colibri sees the same number of reads as before. Datastar closes the stream while the tab is hidden and reconnects when it's back.
+- **State in the browser** is a handful of Datastar signals: the phone drawer, the copied link, and the post last hovered.
+- **The timeline rail** measures the screen, so it is a custom element (`static/rail.js`) that Datastar feeds through attributes.
+- **Links** are real page loads, prefetched on hover by browsers with speculation rules.
+
+Copied from colifori with small changes: the Colibri reads (`src/lib/{forum,reader,xrpc}.ts`), the view types and helpers, and the CSS, whose Svelte scoping became native `@scope` blocks.
+
+## Run it
+
+Node 22.18 or later, and pnpm 10.
+
+```sh
+pnpm install
+cp .env.example .env   # fill in the reader account
+pnpm dev
+```
+
+`pnpm check` type-checks, and `pnpm test` runs the tests against a small stand-in for Colibri. The `Dockerfile` is what Railway runs.
+
+## Compared with the SvelteKit version
+
+Measured on the two Railway sites on 2026-12-30, in Chromium, for the index and a 51-post thread. The SvelteKit site also carries sign-in, posting, the wiki and events, so part of its extra weight is features this one doesn't have.
+
+| | Datastar | SvelteKit |
+|---|---|---|
+| JavaScript, compressed | 21 KB | 58–63 KB |
+| HTML, compressed | 10–12 KB | 18–40 KB |
+| Requests on first load | 7 | 29 |
+| Quiet page left open for 30 s | nothing beyond the open stream | 15 requests, 190–500 KB |
+| Runtime packages | 2 | 14 |
+| Build step | none | Vite |
+| Source for these pages, including CSS | about 2,200 lines | about 2,600 lines |
+
+What it costs:
+
+- Each visible tab holds a connection open. A host that sleeps idle services stays awake while someone has a page open, though the 2-second poll had the same effect.
+- Expressions in HTML attributes aren't type-checked, and a mistake in one shows up only in the browser.
+- Anything that measures the page or follows scrolling is still hand-written JavaScript.
+- Moving between pages is a full page load rather than a client-side swap.
+
+## Not here
+
+Sign-in, posting, notifications, the wiki, events, articles and links.
