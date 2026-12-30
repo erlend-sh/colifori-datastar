@@ -145,7 +145,7 @@ async function show(c: Context, page: Page, viewer: Viewer, status = 200) {
 		description: page.description,
 		canonical: page.canonical && origin + page.canonical,
 		main: page.main,
-		live: page.live ? { href: `/live${encodeURI(decodeURI(here))}`, version: versionOf(page.main.text) } : undefined,
+		live: page.live ? { href: `/live${here}`, version: versionOf(page.main.text) } : undefined,
 		side,
 		me: meOf(viewer.member?.sessionId),
 		index: status < 400 && url.pathname !== '/login',

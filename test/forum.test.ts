@@ -17,6 +17,15 @@ test('a thread is readable without JavaScript, and what people write is escaped'
 	assert.doesNotMatch(page, /<img src=x/);
 });
 
+test('an address cannot put code into the page', async () => {
+	const page = await text("/?x=',window.pwned=1,'");
+	assert.match(page, /window\.pwned/, 'the address is on the page');
+	// Attributes that Datastar runs, all but the ones that only hold data.
+	for (const [, name, value] of page.matchAll(/ (data-(?:init|on|class|attr|show|text|bind|signals)[^=]*)="([^"]*)"/g))
+		assert.doesNotMatch(value, /pwned/, name);
+	assert.equal((await get('/?x=%E0%A4%A')).status, 200);
+});
+
 test('an old slug redirects to the current address', async () => {
 	const res = await get('/t/thr/old?cursor=1');
 	assert.equal(res.status, 301);
