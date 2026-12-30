@@ -11,6 +11,8 @@ import { isMessage, type MessageView, type ProfileView, type ThreadView } from '
 import { icon } from './views/icon.ts';
 import { ago, anchorPost, avatar, channelIcon, faces, people, posts, rail, railPosts, side, threadList, topBar } from './views/parts.ts';
 import { linked } from './lib/html.ts';
+import { composer } from './views/composer.ts';
+import { signInEnabled } from './lib/auth.ts';
 import { card } from './views/shell.ts';
 import type { Viewer } from './viewer.ts';
 
@@ -38,8 +40,8 @@ export async function pageAt(url: URL, viewer: Viewer, strict = true): Promise<P
 	const f = viewer.forum;
 	const joined = !!viewer.member?.joined;
 	if (!kind) return index(f, joined, { categories: url.searchParams.get('view') === 'categories', unread: joined && url.searchParams.get('sort') === 'unread', cursor });
-	if (kind === 'c' && id) return rest[1] === 'chat' ? chat(f, id, cursor, settle) : channel(f, joined, id, cursor, settle);
-	if (kind === 't' && id) return thread(f, id, rest[1] || undefined, cursor, settle);
+	if (kind === 'c' && id) return rest[1] === 'chat' ? chat(f, joined, id, cursor, settle, viewer) : channel(f, joined, id, cursor, settle, viewer);
+	if (kind === 't' && id) return thread(f, joined, id, rest[1] || undefined, cursor, settle, viewer);
 	if (kind === 'u' && id && !rest.length) return profile(f, id);
 	if (kind === 'privacy' && !id) return privacy();
 	error(404, 'Not found');
@@ -90,7 +92,7 @@ ${side(html`<div class="ctx"><section><h2>About</h2>
 
 // /t/{key}/{slug}            a thread, from its first post
 // /t/{key}/{slug}/{message}  the same thread, opened around one message
-async function thread(f: Forum, id: string, target: string | undefined, cursor: string | undefined, settle: (canonical: string) => void): Promise<Page> {
+async function thread(f: Forum, joined: boolean, id: string, target: string | undefined, cursor: string | undefined, settle: (canonical: string) => void, viewer: Viewer): Promise<Page> {
 	const t = await f.getThread(id);
 	settle(threadHref(t, target));
 	const [page, ch] = await Promise.all([
@@ -100,6 +102,7 @@ async function thread(f: Forum, id: string, target: string | undefined, cursor: 
 		f.getChannel(spaceKey(t.channel)).catch(() => undefined)
 	]);
 	const { messages } = page;
+	const canPost = joined && !t.locked && ch?.viewer?.canPost !== false;
 	const started = isMessage(t.anchorMessage) ? t.anchorMessage : undefined;
 	const anchor = !cursor && !target ? started : undefined;
 	const onRail = [...(anchor ? railPosts([anchor]) : []), ...railPosts(messages)];
@@ -118,10 +121,14 @@ async function thread(f: Forum, id: string, target: string | undefined, cursor: 
 		${target && html`<a class="more" href="${threadHref(t)}">From the start</a>`}
 		<section class="posts" aria-label="Posts">
 			${anchor && anchorPost(anchor, chatAt ?? '#', chatAt ? html`<a href="${chatAt}">${ch.name}/chat</a>` : 'the channel')}
-			${posts(messages, { href: (m) => threadHref(t, m.rkey), target })}
+			${posts(messages, { href: (m) => threadHref(t, m.rkey), target, canReply: canPost && !page.cursor })}
 			${!messages.length && !anchor && html`<p class="empty">No posts yet.</p>`}
 		</section>
 		${more(page.cursor, 'Later posts', 'more', threadHref(t))}
+		${canPost ? !page.cursor && html`<div class="dock" id="dock" data-ignore-morph data-class:open="$_atEnd || $_active || $_writing" data-init="watchEnd(el)" data-on:atend="$_atEnd = evt.detail"
+			data-on:focusin="$_writing = true" data-on:focusout="$_writing = false">${composer({ action: `/t/${id}/posts`, kind: 'reply', placeholder: 'Reply to this thread' })}</div>`
+			: t.locked ? html`<p class="closed">${icon('lock')} This thread is locked.</p>`
+			: canSignIn(viewer) && html`<p class="closed">${signInLink(threadHref(t))} with your atproto account to reply.</p>`}
 	</div>
 	${side(
 		rail({
@@ -136,16 +143,20 @@ async function thread(f: Forum, id: string, target: string | undefined, cursor: 
 	};
 }
 
+const canSignIn = (v: Viewer) => signInEnabled && !v.member;
+const signInLink = (returnTo: string, label = 'Sign in', cls?: string) => html`<a${cls && html` class="${cls}"`} href="/login?returnTo=${encodeURIComponent(returnTo)}">${label}</a>`;
+
 const channelDescription = async (f: Forum, ch: { name: string; description?: string }) =>
 	ch.description || `#${ch.name}: threads and chat in the ${(await f.getCommunity()).name} community.`;
 
 // /c/{key}/{slug}  a channel's threads
-async function channel(f: Forum, joined: boolean, id: string, cursor: string | undefined, settle: (canonical: string) => void): Promise<Page> {
+async function channel(f: Forum, joined: boolean, id: string, cursor: string | undefined, settle: (canonical: string) => void, viewer: Viewer): Promise<Page> {
 	const ch = await f.getChannel(id);
 	settle(channelHref(ch));
 	const [{ threads, cursor: next }, recent, description] = await Promise.all([
 		f.listThreads({ channel: id, cursor }), f.listMessages(ch.space, { limit: 30 }), channelDescription(f, ch)
 	]);
+	const canPost = joined && ch.viewer?.canPost !== false;
 	const chatHref = channelHref(ch, true);
 	// Who has spoken in the chat lately, newest first.
 	const latest = recent.messages.filter(isMessage);
@@ -162,8 +173,11 @@ async function channel(f: Forum, joined: boolean, id: string, cursor: string | u
 		canonical: channelHref(ch),
 		channel: id,
 		live: true,
-		main: card(html`${topBar({ icon: channelIcon(ch), title: ch.name })}
+		main: card(html`${topBar({ icon: channelIcon(ch), title: ch.name, actions: canPost
+			? html`<button class="btn primary small" type="button" data-on:click="$_writing = !$_writing" data-text="$_writing ? 'Cancel' : 'New thread'">New thread</button>`
+			: canSignIn(viewer) && signInLink(channelHref(ch), 'Sign in to post', 'btn small') })}
 <div class="board channel">
+	${canPost && html`<div class="new-thread" id="new-thread" data-ignore-morph data-show="$_writing" style="display: none">${composer({ action: `/c/${id}/threads`, kind: 'thread', placeholder: "What's this thread about?" })}</div>`}
 	${threadList(threads, {
 		faces: await facesFor(f, threads),
 		unread: joined,
@@ -183,13 +197,14 @@ ${side(html`<div class="ctx">
 }
 
 // /c/{key}/{slug}/chat  a channel's own message stream
-async function chat(f: Forum, id: string, cursor: string | undefined, settle: (canonical: string) => void): Promise<Page> {
+async function chat(f: Forum, joined: boolean, id: string, cursor: string | undefined, settle: (canonical: string) => void, viewer: Viewer): Promise<Page> {
 	const ch = await f.getChannel(id);
 	const here = channelHref(ch, true);
 	settle(here);
 	const [page, description] = await Promise.all([f.listMessages(ch.space, { cursor }), channelDescription(f, ch)]);
 	const messages = page.messages.toReversed().filter(isMessage);
 	// The rail maps the last week of messages on this page, counted back from the newest.
+	const canPost = joined && ch.viewer?.canPost !== false;
 	const newest = Date.parse(messages.at(-1)?.createdAt ?? '');
 	const week = messages.filter((m) => newest - Date.parse(m.createdAt) <= WEEK);
 	const [first, last] = [week[0], week.at(-1)];
@@ -204,9 +219,11 @@ async function chat(f: Forum, id: string, cursor: string | undefined, settle: (c
 	<div class="content">
 		${more(page.cursor, 'Earlier messages')}
 		<section class="chat" aria-label="Messages"${!cursor && html` data-init="followChat(el)"`}>
-			${posts(messages, { href: (m) => `${here}#${m.rkey}`, onRail: (m) => week.includes(m as MessageView) })}
-			${!messages.length && html`<p class="empty">No messages yet.</p>`}
+			${posts(messages, { href: (m) => `${here}#${m.rkey}`, canReply: canPost, onRail: (m) => week.includes(m as MessageView) })}
+			${!messages.length && html`<p class="empty">No messages yet.${canPost && ' Say hello.'}</p>`}
 		</section>
+		${canPost ? html`<div class="dock" id="dock" data-ignore-morph>${composer({ action: `/c/${id}/messages`, kind: 'chat', placeholder: `Message ${ch.name}/chat` })}</div>`
+			: canSignIn(viewer) && html`<p class="hint">${signInLink(here)} with your atproto account to join the conversation.</p>`}
 	</div>
 	${side(
 		rail({
@@ -259,7 +276,7 @@ export const signInPage = (o: { handle?: string; returnTo: string; failure?: str
 	main: card(html`${topBar({ title: 'Sign in' })}
 <div class="page sign-in">
 	<h1>Sign in with your atproto account</h1>
-	<p class="lead">The one you use for Bluesky or colibri.social. You'll read this community as yourself, with your own channels and unread marks.</p>
+	<p class="lead">The one you use for Bluesky or colibri.social. Your posts are written to your own account, in this community's Colibri channels.</p>
 	<form method="POST" action="/login" data-signals:_busy="false" data-on:submit="$_busy = true; el.submit()" data-on:pageshow__window="$_busy = false">
 		<input type="hidden" name="returnTo" value="${o.returnTo}">
 		<label>

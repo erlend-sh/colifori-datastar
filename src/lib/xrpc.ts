@@ -74,3 +74,8 @@ export function cached<T>(key: string, ttl: number, fetcher: () => Promise<T>): 
 	if (cache.size > 5000) for (const [k, v] of cache) if (now - v.at > STALE_MS) cache.delete(k);
 	return load(key, ttl, fetcher);
 }
+
+/** Drops what a member's write may have changed: everything read as them, and everyone's reads of that space. */
+export function forget(did: string, space: string) {
+	for (const k of cache.keys()) if (k.startsWith(`member:${did}:`) || k.includes(space)) cache.delete(k);
+}

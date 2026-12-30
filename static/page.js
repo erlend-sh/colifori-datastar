@@ -12,6 +12,32 @@ function saveFold(el) {
 	return true;
 }
 
+/** Enter sends, unless it's a new thread. On a phone there's no Shift+Enter, so there it adds a line. */
+function sendOnEnter(evt, enter) {
+	if (evt.key !== 'Enter' || evt.isComposing) return;
+	if (!(evt.metaKey || evt.ctrlKey || (enter && !evt.shiftKey && !matchMedia('(pointer: coarse)').matches))) return;
+	evt.preventDefault();
+	evt.target.form.requestSubmit();
+}
+
+/** Puts the cursor in the composer, once it has opened. */
+function write() {
+	requestAnimationFrame(() => document.querySelector('.composer textarea')?.focus());
+}
+
+/** Tells an element, by an `atend` event, when the page is scrolled to its end and when it no longer is. */
+function watchEnd(el) {
+	let was;
+	const look = () => {
+		const at = innerHeight + scrollY >= document.documentElement.scrollHeight - 6;
+		if (at !== was) el.dispatchEvent(new CustomEvent('atend', { detail: (was = at) }));
+	};
+	addEventListener('scroll', look, { passive: true });
+	addEventListener('resize', look);
+	new ResizeObserver(look).observe(document.body);
+	look();
+}
+
 /** Opens a chat at its newest message, and follows new ones while the reader is already near the end. */
 function followChat(el) {
 	const end = () => window.scrollTo({ top: document.documentElement.scrollHeight });

@@ -82,6 +82,11 @@ export function endFeeds(prefix: string) {
 	for (const [key, feed] of feeds) if (key.startsWith(prefix)) for (const r of [...feed.readers]) r.close();
 }
 
+/** Checks a page and those below it for changes now, for everyone who has them open. */
+export function nudge(path: string) {
+	for (const [key, feed] of feeds) if (key.slice(key.indexOf(' ') + 1).startsWith(path)) void feed.tick();
+}
+
 /** Opens a stream of a page. `key` names the feed: the same key must always render the same page. */
 export function stream(key: string, version: string, accept: string, render: () => Promise<string>): Response {
 	let feed = feeds.get(key);
