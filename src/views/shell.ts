@@ -49,8 +49,8 @@ export function sidebar(s: SidebarState) {
 	const item = (c: ChannelView) => html`<a class="${cls('nav-item', spaceKey(c.space) === s.channel && 'on')}" href="${channelHref(c)}"><span class="ico">${icon(channelIcon(c))}</span><span class="lbl">${c.name}</span></a>`;
 	// Folding My channels while every channel shows moves its channels in or out of their categories: draw it again.
 	const redraw = `/sidebar?${new URLSearchParams({ returnTo: s.path, channel: s.channel ?? '' })}`;
-	const folding = (k: string, name: string, channels: ChannelView[]) => html`<details${isOpen(k) && html` open`} data-key="${k}" data-was="${isOpen(k) ? 1 : 0}"
-		data-on:toggle="saveFold(el)${k === 'my' && showAll && ` && @get('${redraw}')`}">
+	const folding = (k: string, name: string, channels: ChannelView[]) => html`<details${isOpen(k) && html` open`} data-key="${k}" data-was="${isOpen(k) ? 1 : 0}" data-redraw="${redraw}"
+		data-on:toggle="saveFold(el)${k === 'my' && showAll && ' && @get(el.dataset.redraw)'}">
 		<summary class="sec">${name} <span class="arr"></span></summary>
 		${channels.map(item)}
 	</details>`;
@@ -123,7 +123,7 @@ export const document = (o: DocumentOptions) => html`<!doctype html>
 		<div class="strip">${search('Search')}</div>
 		<a class="privacy-link wide" href="/privacy">Privacy</a>
 	</div>
-	${o.live && html`<div hidden data-init="@get('${o.live.href}', { retryMaxCount: Infinity })"></div>`}
+	${o.live && html`<div hidden data-href="${o.live.href}" data-init="@get(el.dataset.href, { retryMaxCount: Infinity })"></div>`}
 </body>
 </html>`;
 

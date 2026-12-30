@@ -1,4 +1,6 @@
 // HTML templates. html`…` escapes every value put into it, except HTML made by html`` or raw() itself.
+// That makes a value safe as text and in a plain attribute, but not inside a Datastar expression (data-on:…,
+// data-init and so on), which runs as code: put it in an attribute of its own and read it with el.dataset.
 // Lists are joined, and null, undefined and booleans print nothing, so `cond && html`…`` works.
 
 export class Html {
