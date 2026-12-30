@@ -13,11 +13,16 @@
 		"dev": "node --env-file-if-exists=.env --watch src/server.ts",
 		"start": "node src/server.ts",
 		"check": "tsc",
+		"keys": "node scripts/keys.ts",
 		"test": "node --test test/*.test.ts"
 	},
 	"dependencies": {
+		"@atcute/identity-resolver": "^3.0.2",
+		"@atcute/lexicons": "^3.0.2",
+		"@atcute/oauth-node-client": "3.2.1",
 		"@hono/node-server": "^2.2.0",
-		"hono": "^5.0.7"
+		"hono": "^5.0.7",
+		"undici": "^7.30.5"
 	},
 	"devDependencies": {
 		"@types/node": "^22.20.8",

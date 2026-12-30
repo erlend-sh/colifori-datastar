@@ -1,4 +1,5 @@
-// The forum's reads: the reader account's shared, cached view (reader.ts).
+// The forum's reads. Guests get the reader account's shared, cached view
+// (reader.ts); signed-in members get their own (member.ts).
 import { error, isHttpError } from './http.ts';
 import { COLIBRI_COMMUNITY, PUBLIC_CHANNELS } from './env.ts';
 import { read as readerRead, readerConfigured } from './reader.ts';
@@ -68,10 +69,7 @@ export function createForum(read: Read, publicOnly: boolean) {
 			read<{ categories: CategoryView[] }>(`${NS}.community.listCategories`, { community }, 30_000),
 			read<{ channels: ChannelView[] }>(`${NS}.community.listChannels`, { community }, 30_000)
 		]).catch((e) => {
-			if (e instanceof XrpcError && /not a member/i.test(e.message))
-				error(503, publicOnly
-					? "This forum's reader account isn't a member of the community on Colibri yet."
-					: "You aren't a member of this community on Colibri yet. Join it there to read here.");
+			if (publicOnly && notAMember(e)) error(503, "This forum's reader account isn't a member of the community on Colibri yet.");
 			throw e;
 		});
 		const visible = (c: ChannelView) => c.type === CHANNEL_TEXT && c.viewer?.canRead !== false && !hideChannel(c);
@@ -166,6 +164,9 @@ export function createForum(read: Read, publicOnly: boolean) {
 }
 
 export type Forum = ReturnType<typeof createForum>;
+
+/** The error a read throws for an account that hasn't joined the community. */
+export const notAMember = (e: unknown) => e instanceof XrpcError && /not a member/i.test(e.message);
 
 /** The forum as guests see it, or null while no reader account is configured. */
 export const publicForum = readerConfigured() ? createForum(readerRead, true) : null;

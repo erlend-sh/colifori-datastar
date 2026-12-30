@@ -1,11 +1,14 @@
-// A small stand-in for a PDS and Colibri's AppView: one community, with two public channels, a
+// A small stand-in for a PDS with its sign-in server, and Colibri's AppView: one community, with two public channels, a
 // private one (secret) and one the forum doesn't list (staff), and a thread in three of them.
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 const C = 'did:plc:test';
 const space = (type: string, key: string) => `at:space/${C}/social.colibri.beta.channel.${type}/${key}`;
-const ana = { did: 'did:plc:ana', handle: 'ana.test', displayName: 'Ana', isBot: false };
+const ana = { did: 'did:plc:anaanaanaanaanaanaanaana', handle: 'ana.test', displayName: 'Ana', isBot: false };
 
 export const message = (rkey: string, text: string, createdAt = new Date().toISOString()) =>
 	({ uri: `at://x/${rkey}`, rkey, channel: space('thread', 'thr'), author: ana, text, createdAt, attachments: [], reactions: [], labels: [] });
@@ -16,7 +19,7 @@ const channel = (key: string, isPrivate: boolean) =>
 	({ space: space('text', key), type: 'social.colibri.beta.channel.text', name: key, private: isPrivate, viewer: { canRead: true, canPost: false } });
 const channels = [channel('open', false), channel('other', false), channel('secret', true), channel('staff', false)];
 const thread = (key: string, of: string) => ({
-	private: of === 'secret',
+	private: of === 'secret', viewer: { hasUnread: key === 'hid' },
 	space: space('thread', key), channel: space('text', of), community: C, name: `Thread ${key}`, createdBy: ana.did,
 	createdAt: '2026-01-01T00:00:00Z', lastActivityAt: '2026-01-01T00:00:00Z', messageCount: messages.length, participants: [ana.did]
 });
@@ -35,17 +38,80 @@ const methods: Record<string, ((q: URLSearchParams) => unknown) | undefined> = {
 	'social.colibri.beta.actor.getProfile': () => ({ profile: ana })
 };
 
+/** The sign-in server's side of things, for tests to look at and change. */
+export const signIns = {
+	/** Who the next sign-in is as. */
+	did: ana.did,
+	/** Access tokens in use. */
+	tokens: new Set<string>(),
+	revoked: [] as string[],
+	/** Whether the server refuses to renew tokens. */
+	ended: false,
+	/** Whether signed-in members have joined the community. */
+	joined: true
+};
+
+/** What the last sign-in asked for. */
+let asked = new URLSearchParams();
+
+const oauth = (path: string, base: string, body: URLSearchParams): unknown => {
+	switch (path) {
+		case '/.well-known/oauth-protected-resource': return { resource: base, authorization_servers: [base] };
+		case '/.well-known/oauth-authorization-server': return {
+			issuer: base, authorization_endpoint: `${base}/authorize`, token_endpoint: `${base}/token`, revocation_endpoint: `${base}/revoke`,
+			pushed_authorization_request_endpoint: `${base}/par`, require_pushed_authorization_requests: true,
+			response_types_supported: ['code'], grant_types_supported: ['authorization_code', 'refresh_token'], code_challenge_methods_supported: ['S256'],
+			token_endpoint_auth_methods_supported: ['none', 'private_key_jwt'], token_endpoint_auth_signing_alg_values_supported: ['ES256'],
+			scopes_supported: ['atproto'], dpop_signing_alg_values_supported: ['ES256'],
+			authorization_response_iss_parameter_supported: true, client_id_metadata_document_supported: true
+		};
+		case '/par':
+			asked = body;
+			return { request_uri: 'urn:test', expires_in: 60 };
+		case '/token': {
+			const token = `token-${signIns.tokens.size + 1}`;
+			signIns.tokens.add(token);
+			return { access_token: token, refresh_token: `refresh-${token}`, token_type: 'DPoP', expires_in: 3600, sub: signIns.did, scope: 'atproto' };
+		}
+		case '/revoke':
+			signIns.revoked.push(body.get('token')!);
+			return {};
+	}
+	if (path.startsWith('/did')) {
+		const id = decodeURIComponent(path.slice(1));
+		return { '@context': ['https://www.w3.org/ns/did/v1'], id, alsoKnownAs: ['at://ana.test'], service: [{ id: '#atproto_pds', type: 'AtprotoPersonalDataServer', serviceEndpoint: base }] };
+	}
+};
+
 /** Starts it, and points the app's settings at it. Import the app only after this. */
 export async function startColibri() {
-	const server = createServer((req, res) => {
-		const url = new URL(req.url!, 'http://x');
-		const answer = methods[url.pathname.replace('/xrpc/', '')];
-		res.writeHead(answer ? 200 : 404, { 'content-type': 'application/json' }).end(JSON.stringify(answer?.(url.searchParams) ?? { error: 'NotFound' }));
+	const server = createServer(async (req, res) => {
+		const base = `http://${req.headers.host}`;
+		const url = new URL(req.url!, base);
+		const chunks: Buffer[] = [];
+		for await (const c of req) chunks.push(c as Buffer);
+		const send = (status: number, body: unknown, headers = {}) => res.writeHead(status, { 'content-type': 'application/json', ...headers }).end(JSON.stringify(body));
+
+		const body = new URLSearchParams(Buffer.concat(chunks).toString());
+		if (signIns.ended && body.get('grant_type') === 'refresh_token') return send(400, { error: 'invalid_grant' });
+		// A person would sign in here; this one says yes at once.
+		if (url.pathname === '/authorize') return send(302, {}, { location: `${asked.get('redirect_uri')}?${new URLSearchParams({ state: asked.get('state')!, code: 'ok', iss: base })}` });
+		const auth = oauth(url.pathname, base, body);
+		if (auth) return send(url.pathname === '/par' ? 201 : 200, auth);
+		// A member's own request is signed with DPoP; the reader's has a plain token.
+		const token = req.headers.authorization?.match(/^DPoP (.+)/)?.[1];
+		const invalid = { error: 'invalid_token' };
+		if (token && !signIns.tokens.has(token)) return send(401, invalid, { 'www-authenticate': 'DPoP error="invalid_token"' });
+		const method = url.pathname.replace('/xrpc/', '');
+		if (token && !signIns.joined && method.includes('.community.')) return send(403, { error: 'Forbidden', message: 'You are not a member of this community' });
+		const answer = methods[method];
+		return answer ? send(200, answer(url.searchParams)) : send(404, { error: 'NotFound' });
 	});
 	await new Promise<void>((ok) => server.listen(0, '127.0.0.1', ok));
+	const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 	Object.assign(process.env, {
 		COLIBRI_COMMUNITY: C, READER_IDENTIFIER: 'did:plc:reader', READER_APP_PASSWORD: 'x', READ_CACHE_MS: '50',
-		READER_PDS: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, PUBLIC_CHANNELS: 'open,other,secret', MY_CHANNELS: 'open'
+		READER_PDS: url, PLC_URL: url, DATA_DIR: mkdtempSync(join(tmpdir(), 'forum-')), PUBLIC_CHANNELS: 'open,other,secret', MY_CHANNELS: 'open'
 	});
 	return server;
 }

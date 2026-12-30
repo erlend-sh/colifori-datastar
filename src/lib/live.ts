@@ -16,11 +16,18 @@ export const event = (type: string, name: string, value: string) =>
 const patch = (html: string, version: string) =>
 	event('datastar-patch-elements', 'elements', html) + event('datastar-patch-signals', 'signals', JSON.stringify({ v: version }));
 
+/** Loads the whole page again, for when someone signed in or out in another tab. */
+const RELOAD = event('datastar-patch-elements', 'selector', 'body')
+	.replace(/\n\n$/, '\ndata: mode append\ndata: elements <script>location.reload()</script>\n\n');
+
+export const reload = () => new Response(RELOAD, { headers: { 'content-type': 'text/event-stream', 'cache-control': 'no-store' } });
+
 export interface Reader {
 	/** The version this reader has on screen. */
 	version: string;
 	/** Takes an event, unless the connection is still busy with the last one. */
 	send(text: string): boolean;
+	close(): void;
 }
 
 export class Feed {
@@ -70,6 +77,11 @@ export class Feed {
 
 const feeds = new Map<string, Feed>();
 
+/** Ends the streams whose key starts like this, and has their pages load again. */
+export function endFeeds(prefix: string) {
+	for (const [key, feed] of feeds) if (key.startsWith(prefix)) for (const r of [...feed.readers]) r.close();
+}
+
 /** Opens a stream of a page. `key` names the feed: the same key must always render the same page. */
 export function stream(key: string, version: string, accept: string, render: () => Promise<string>): Response {
 	let feed = feeds.get(key);
@@ -90,6 +102,10 @@ export function stream(key: string, version: string, accept: string, render: () 
 			if (out.destroyed || out.writableNeedDrain) return false;
 			write(text);
 			return true;
+		},
+		close() {
+			write(RELOAD);
+			out.end();
 		}
 	};
 	// A comment now opens the response, and one now and then keeps proxies from closing a quiet stream.

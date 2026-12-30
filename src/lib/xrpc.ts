@@ -1,5 +1,7 @@
 // Small XRPC helpers shared by the reader account and signed-in members.
 
+import { isSessionInvalidError } from '@atcute/oauth-node-client';
+
 export class XrpcError extends Error {
 	status: number;
 	code: string;
@@ -37,6 +39,9 @@ const STALE_MS = 24 * 60 * 60_000;
 interface Entry { at: number; ttl: number; value: Promise<unknown>; settled?: unknown; refreshing?: boolean }
 const cache = new Map<string, Entry>();
 
+/** An answer that takes access away, rather than a hiccup. */
+const refused = (e: unknown) => isSessionInvalidError(e) || (e instanceof XrpcError && [400, 403, 404].includes(e.status));
+
 function load<T>(key: string, ttl: number, fetcher: () => Promise<T>, prev?: Entry): Promise<T> {
 	const entry: Entry = { at: Date.now(), ttl, value: fetcher() };
 	entry.value.then(
@@ -44,10 +49,11 @@ function load<T>(key: string, ttl: number, fetcher: () => Promise<T>, prev?: Ent
 			entry.settled = v;
 			cache.set(key, entry);
 		},
-		() => {
-			// A failed refresh keeps the last good answer; a failed first load is forgotten.
-			if (prev?.settled !== undefined) cache.set(key, { ...prev, refreshing: false });
-			else if (cache.get(key) === entry) cache.delete(key);
+		(e) => {
+			// A failed refresh keeps the last good answer, unless Colibri says it is no longer there to see.
+			// A failed first load is forgotten.
+			if (prev?.settled !== undefined && !refused(e)) cache.set(key, { ...prev, refreshing: false });
+			else if (cache.get(key) === entry || cache.get(key) === prev) cache.delete(key);
 		}
 	);
 	if (!prev) cache.set(key, entry);

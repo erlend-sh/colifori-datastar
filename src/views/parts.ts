@@ -72,7 +72,7 @@ function post(m: MessageView, href: string, compact: boolean, target: boolean) {
 		${m.attachments?.map((a) => a.mimeType.startsWith('image/')
 			? html`<img class="att" src="${a.previewUrl ?? a.url}" alt="${a.alt}" loading="lazy"${a.width && html` width="${a.width}"`}${a.height && html` height="${a.height}"`}>`
 			: html`<a class="file" href="${a.url}">${a.name ?? 'Attachment'}</a>`)}`}
-		${!!m.reactions?.length && html`<div class="reactions">${m.reactions.map((r) => html`<span class="reaction">${r.emoji} ${r.count}</span>`)}</div>`}
+		${!!m.reactions?.length && html`<div class="reactions">${m.reactions.map((r) => html`<span class="${cls('reaction', r.viewerReacted && 'mine')}">${r.emoji} ${r.count}</span>`)}</div>`}
 	</div>
 </article>`;
 }
@@ -126,9 +126,10 @@ export const people = (title: string, list: { author: ProfileView; n: number }[]
 
 export interface ChatRow { href: string; participants: ProfileView[]; active: number; lastActivityAt?: string }
 
-/** One line per thread. With `channels`, each names its channel; `chat` puts a channel's own chat on top. */
-export function threadList(threads: ThreadView[], o: { faces: (t: ThreadView) => ProfileView[]; channels?: Map<string, ChannelView>; chat?: ChatRow }) {
-	if (!threads.length && !o.chat) return html`<p class="empty">No threads yet.</p>`;
+/** One line per thread. With `channels`, each names its channel; `chat` puts a channel's own chat on top;
+ *  `unread` marks what the member hasn't read. */
+export function threadList(threads: ThreadView[], o: { faces: (t: ThreadView) => ProfileView[]; channels?: Map<string, ChannelView>; chat?: ChatRow; unread?: boolean; empty?: string }) {
+	if (!threads.length && !o.chat) return html`<p class="empty">${o.empty ?? 'No threads yet.'}</p>`;
 	const { chat } = o;
 	return html`<ol class="${cls('list', !o.channels && 'no-chan')}">
 	${chat && html`<li class="chat-row" id="chat-row">
@@ -139,9 +140,10 @@ export function threadList(threads: ThreadView[], o: { faces: (t: ThreadView) =>
 	</li>`}
 	${threads.map((t) => {
 		const ch = o.channels?.get(t.channel);
+		const isNew = !!o.unread && !!t.viewer?.hasUnread;
 		return html`<li id="t-${spaceKey(t.space)}">
-		<span class="marks">${t.locked ? html`<span class="flag" title="Locked">${icon('lock', 13)}</span>` : t.closedAt && html`<span class="flag" title="Closed">✓</span>`}</span>
-		<a class="t" href="${threadHref(t)}"><span class="tt">${t.name}</span></a>
+		<span class="marks">${isNew && html`<span class="dot" title="Unread"></span>`}${t.locked ? html`<span class="flag" title="Locked">${icon('lock', 13)}</span>` : t.closedAt && html`<span class="flag" title="Closed">✓</span>`}</span>
+		<a class="${cls('t', o.unread && !isNew && 'read')}" href="${threadHref(t)}"><span class="tt">${t.name}</span></a>
 		<span class="faces" title="${t.messageCount} posts">${faces(o.faces(t), 22)}</span>
 		${o.channels && (ch ? html`<a class="chan" href="${channelHref(ch)}">${icon(channelIcon(ch), 13)}<span class="cn">${ch.name}</span></a>` : html`<span></span>`)}
 		<a class="age" href="${threadHref(t)}" title="${fullDate(t.lastActivityAt)}">${age(t.lastActivityAt)}</a>

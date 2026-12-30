@@ -4,6 +4,7 @@
 import { publicForum } from './lib/forum.ts';
 import { channelHref, threadHref } from './lib/space.ts';
 import { pageAt } from './pages.ts';
+import { guest } from './viewer.ts';
 
 const EVERY_MS = 5 * 60_000;
 
@@ -20,7 +21,7 @@ async function warm() {
 		];
 		// A few at a time, so a warm round is never a burst on Colibri.
 		for (let i = 0; i < paths.length; i += 4)
-			await Promise.all(paths.slice(i, i + 4).map((p) => pageAt(new URL(p, 'http://localhost')).catch(() => {})));
+			await Promise.all(paths.slice(i, i + 4).map((p) => pageAt(new URL(p, 'http://localhost'), guest()).catch(() => {})));
 		console.info(`cache warmed: ${paths.length} pages in ${Date.now() - started} ms`);
 	} catch (e) {
 		console.warn('cache warm failed', e instanceof Error ? e.message : e);
