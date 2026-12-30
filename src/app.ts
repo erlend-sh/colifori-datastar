@@ -6,10 +6,15 @@ import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
 import { csrf } from 'hono/csrf';
 import { etag } from 'hono/etag';
 import { HTTPException } from 'hono/http-exception';
-import { Redirect, isHttpError } from './lib/http.ts';
+import { Redirect, error, isHttpError } from './lib/http.ts';
+import { COLIBRI_COMMUNITY } from './lib/env.ts';
+import { MAX_TEXT, MAX_TITLE } from './lib/limits.ts';
+import { createThread, member, postMessage, type Member } from './lib/member.ts';
+import { channelHref, threadHref } from './lib/space.ts';
+import { XrpcError } from './lib/xrpc.ts';
 import { publicForum } from './lib/forum.ts';
 import { FOLD, SIDE_ALL, localPath, parseFold } from './lib/sidebar.ts';
-import { endFeeds, reload, stream, versionOf } from './lib/live.ts';
+import { endFeeds, nudge, reload, stream, versionOf } from './lib/live.ts';
 import { document, sidebar, type SidebarState } from './views/shell.ts';
 import { someoneReads } from './warm.ts';
 import { errorPage, pageAt, signInPage, type Page } from './pages.ts';
@@ -133,6 +138,65 @@ app.post('/logout', sameSite, async (c) => {
 	if (ended) endFeeds(`${ended} `);
 	return c.redirect('/', 303);
 });
+
+// ---- Posting
+
+/** The outcome of a post. Datastar gets it as signals for the composer; a plain form gets a page. */
+async function write(c: Context, act: (m: Member, viewer: Viewer, text: string, form: Record<string, unknown>) => Promise<string>, opens = false) {
+	const live = !!c.req.header('datastar-request');
+	const refuse = async (why: string, status = 400) => live ? c.json({ _error: why }) : show(c, errorPage(status, why), await guestView(c), status);
+	const session = await sessionOf(c);
+	if (!session) return refuse('Sign in to post.', 401);
+	const form = await c.req.parseBody();
+	const text = String(form.text ?? '').trim();
+	if (!text) return refuse('Write something first.');
+	if (text.length > MAX_TEXT) return refuse(`Keep it under ${MAX_TEXT} characters.`);
+	try {
+		const viewer = await viewerFor(session);
+		if (!viewer.member?.joined) error(403, 'Join this community on colibri.social before you post.');
+		const to = await act(member(session), viewer, text, form);
+		if (!live) return c.redirect(to, 303);
+		if (opens) return c.body(`location.assign(${JSON.stringify(to)})`, 200, { 'content-type': 'text/javascript' });
+		return c.json({ _text: '', _reply: '', _error: '', _active: false });
+	} catch (e) {
+		const invalid = isSessionInvalidError(e);
+		if (invalid || (e instanceof XrpcError && e.status === 401)) {
+			if (invalid) await forgetSession(c);
+			return refuse('Your sign-in has ended. Copy your text, then sign in again.', 401);
+		}
+		if (isHttpError(e)) return refuse(e.status === 404 ? "This isn't here any more, or you can't see it." : e.message, e.status);
+		if (e instanceof XrpcError) return refuse(e.status === 403 ? "You don't have permission to post here." : `Colibri answered: ${e.message}`, e.status >= 500 ? 502 : 400);
+		console.error(c.req.path, e);
+		return refuse('Something went wrong. Try again.', 500);
+	}
+}
+
+/** The post being answered, if any. */
+const parentOf = (form: Record<string, unknown>) => String(form.parent ?? '').startsWith('at://') ? String(form.parent) : undefined;
+
+app.post('/t/:key/posts', sameSite, (c) => write(c, async (m, { forum }, text, form) => {
+	const thread = await forum.getThread(c.req.param('key'));
+	if (thread.locked) error(403, 'This thread is locked.');
+	await postMessage(m, thread.space, text, parentOf(form));
+	nudge(`/t/${c.req.param('key')}/`);
+	return threadHref(thread);
+}));
+
+app.post('/c/:key/messages', sameSite, (c) => write(c, async (m, { forum }, text, form) => {
+	const channel = await forum.getChannel(c.req.param('key'));
+	await postMessage(m, channel.space, text, parentOf(form));
+	nudge(`/c/${c.req.param('key')}/`);
+	return channelHref(channel, true);
+}));
+
+app.post('/c/:key/threads', sameSite, (c) => write(c, async (m, { forum }, text, form) => {
+	const channel = await forum.getChannel(c.req.param('key'));
+	const title = String(form.title ?? '').trim();
+	if (!title || title.length > MAX_TITLE) error(400, `Give the thread a title of up to ${MAX_TITLE} characters.`);
+	const thread = await createThread(m, COLIBRI_COMMUNITY, channel.space, title, text);
+	nudge(`/c/${c.req.param('key')}/`);
+	return threadHref(thread);
+}, true));
 
 async function show(c: Context, page: Page, viewer: Viewer, status = 200) {
 	const url = new URL(c.req.url);

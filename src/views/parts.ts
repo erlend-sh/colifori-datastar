@@ -3,6 +3,7 @@ import { cls, html, linked, type Html } from '../lib/html.ts';
 import { icon, type IconName } from './icon.ts';
 import { displayName, hue, initials } from '../lib/names.ts';
 import { age, fullDate } from '../lib/time.ts';
+import { replyButton } from './composer.ts';
 import { shortDesc } from '../lib/describe.ts';
 import { joins } from '../lib/grouping.ts';
 import { channelHref, spaceKey, threadHref } from '../lib/space.ts';
@@ -27,7 +28,7 @@ export const channelIcon = (c: ChannelView): IconName => (c.private ? 'lock' : '
  *  `copy` adds an icon that copies the page's link. */
 export function topBar(o: {
 	title: string; icon?: IconName; description?: string; pills?: Html; flush?: boolean; italic?: boolean;
-	under?: { icon?: IconName; label: string; href: string }; copy?: { icon: IconName; what: string };
+	actions?: unknown; under?: { icon?: IconName; label: string; href: string }; copy?: { icon: IconName; what: string };
 }) {
 	const title = o.italic ? html`<em>${o.title}</em>` : o.title;
 	return html`<header class="top">
@@ -44,6 +45,7 @@ export function topBar(o: {
 		${o.pills}
 		${o.description && html`<p class="top-desc"><span class="txt">${shortDesc(o.description)}</span></p>`}
 	</div>
+	${o.actions && html`<div class="top-right">${o.actions}</div>`}
 	${search('Search posts')}
 </header>`;
 }
@@ -54,7 +56,7 @@ export const search = (placeholder: string) => html`<form class="search" role="s
 	<input type="search" placeholder="${placeholder}" aria-label="Search posts (coming soon)" title="Search is coming soon" autocomplete="off">
 </form>`;
 
-function post(m: MessageView, href: string, compact: boolean, target: boolean) {
+function post(m: MessageView, href: string, compact: boolean, target: boolean, canReply = false) {
 	const { author } = m;
 	const parent = isMessage(m.parent) ? m.parent : undefined;
 	const hidden = m.labels?.some((l) => l.val === 'hidden');
@@ -74,6 +76,7 @@ function post(m: MessageView, href: string, compact: boolean, target: boolean) {
 			: html`<a class="file" href="${a.url}">${a.name ?? 'Attachment'}</a>`)}`}
 		${!!m.reactions?.length && html`<div class="reactions">${m.reactions.map((r) => html`<span class="${cls('reaction', r.viewerReacted && 'mine')}">${r.emoji} ${r.count}</span>`)}</div>`}
 	</div>
+	${canReply && replyButton(m.uri, displayName(author))}
 </article>`;
 }
 
@@ -81,11 +84,11 @@ type Msg = MessageView | DeletedMessageView;
 
 /** A run of messages. Successive ones by one person read as one post: no divider, avatar or name inside the run.
  *  The one last hovered or clicked is marked here and on the rail (rail.js); `onRail` says which are on it. */
-export function posts(messages: Msg[], o: { href: (m: MessageView) => string; target?: string; onRail?: (m: Msg) => boolean }) {
+export function posts(messages: Msg[], o: { href: (m: MessageView) => string; target?: string; canReply?: boolean; onRail?: (m: Msg) => boolean }) {
 	return messages.map((m, i) => {
 		const joined = joins(m, messages[i - 1]);
 		return html`<div class="${cls('item', joined && 'joined', joins(messages[i + 1], m) && 'run')}" id="i-${m.rkey}"${(o.onRail?.(m) ?? true) && marks(m)}>
-	${isMessage(m) ? post(m, o.href(m), joined, m.rkey === o.target) : html`<p class="gone">Deleted message</p>`}
+	${isMessage(m) ? post(m, o.href(m), joined, m.rkey === o.target, o.canReply) : html`<p class="gone">Deleted message</p>`}
 </div>`;
 	});
 }

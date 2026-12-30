@@ -3,7 +3,7 @@
 	"version": "0.0.1",
 	"private": true,
 	"type": "module",
-	"description": "Colifori's read-only forum, rebuilt with Datastar",
+	"description": "Colifori's forum, rebuilt with Datastar",
 	"license": "Unlicense",
 	"packageManager": "pnpm@10.28.0",
 	"engines": {
@@ -20,6 +20,7 @@
 		"@atcute/identity-resolver": "^3.0.2",
 		"@atcute/lexicons": "^3.0.2",
 		"@atcute/oauth-node-client": "3.2.1",
+		"@atcute/tid": "^1.1.5",
 		"@hono/node-server": "^2.2.0",
 		"hono": "^5.0.7",
 		"undici": "^7.30.5"

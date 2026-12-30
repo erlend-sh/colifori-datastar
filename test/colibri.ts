@@ -16,7 +16,7 @@ export const message = (rkey: string, text: string, createdAt = new Date().toISO
 export const messages = [message('m1', 'First post')];
 
 const channel = (key: string, isPrivate: boolean) =>
-	({ space: space('text', key), type: 'social.colibri.beta.channel.text', name: key, private: isPrivate, viewer: { canRead: true, canPost: false } });
+	({ space: space('text', key), type: 'social.colibri.beta.channel.text', name: key, private: isPrivate, viewer: { canRead: true, canPost: key !== 'other' } });
 const channels = [channel('open', false), channel('other', false), channel('secret', true), channel('staff', false)];
 const thread = (key: string, of: string) => ({
 	private: of === 'secret', viewer: { hasUnread: key === 'hid' },
@@ -24,9 +24,28 @@ const thread = (key: string, of: string) => ({
 	createdAt: '2026-01-01T00:00:00Z', lastActivityAt: '2026-01-01T00:00:00Z', messageCount: messages.length, participants: [ana.did]
 });
 
-const threads = [thread('thr', 'open'), thread('hid', 'secret'), thread('stf', 'staff')];
+const threads = [thread('thr', 'open'), thread('hid', 'secret'), thread('stf', 'staff'), { ...thread('lck', 'open'), locked: true }];
 const last = (v: string | null) => v?.split('/').at(-1);
-const methods: Record<string, ((q: URLSearchParams) => unknown) | undefined> = {
+
+/** What members have written, and how Colibri treats it. */
+export const writes = {
+	log: [] as { method: string; proxied: boolean; body: any }[],
+	/** Whether Colibri holds the records, for a PDS without spaces. */
+	polyfill: true,
+	/** Refuses writes with this status. */
+	refuse: 0
+};
+const wrote = (record: any) => { messages.push(message(`w${messages.length}`, record.text, record.createdAt)); return {}; };
+
+const methods: Record<string, ((q: URLSearchParams, body?: any) => unknown) | undefined> = {
+	'social.colibri.beta.polyfill.getStatus': () => ({ mode: writes.polyfill ? 'polyfill' : 'native' }),
+	'social.colibri.beta.polyfill.applyWrites': (_, b) => wrote(b.writes[0].value),
+	'com.atproto.space.createRecord': (_, b) => wrote(b.record),
+	'social.colibri.beta.thread.create': (_, b) => {
+		const t = { ...thread(`new${threads.length}`, last(b.channel)!), name: b.name };
+		threads.push(t);
+		return { thread: t };
+	},
 	'com.atproto.server.createSession': () => ({ accessJwt: 'a', refreshJwt: 'r' }),
 	'social.colibri.beta.community.getCommunity': () => ({ community: { did: C, handle: 'test', name: 'Test Space' } }),
 	'social.colibri.beta.community.listCategories': () => ({ categories: [] }),
@@ -105,7 +124,13 @@ export async function startColibri() {
 		const method = url.pathname.replace('/xrpc/', '');
 		if (token && !signIns.joined && method.includes('.community.')) return send(403, { error: 'Forbidden', message: 'You are not a member of this community' });
 		const answer = methods[method];
-		return answer ? send(200, answer(url.searchParams)) : send(404, { error: 'NotFound' });
+		const json = req.headers['content-type'] === 'application/json' ? JSON.parse(Buffer.concat(chunks).toString()) : undefined;
+		if (token && json) {
+			if (writes.refuse) return send(writes.refuse, { error: 'Refused', message: 'No' });
+			writes.log.push({ method, proxied: 'atproto-proxy' in req.headers, body: json });
+		}
+		const found = answer?.(url.searchParams, json) as object | undefined;
+		return found && !Object.values(found).includes(undefined) ? send(200, found) : send(404, { error: 'NotFound' });
 	});
 	await new Promise<void>((ok) => server.listen(0, '127.0.0.1', ok));
 	const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;

@@ -1,6 +1,7 @@
 // The document around a page: the sidebar, the content card and the right strip.
 import { cls, html, type Html } from '../lib/html.ts';
 import { icon } from './icon.ts';
+import { COMPOSER } from './composer.ts';
 import { avatar, channelIcon, search } from './parts.ts';
 import { displayName } from '../lib/names.ts';
 import { channelHref, spaceKey } from '../lib/space.ts';
@@ -114,7 +115,7 @@ export const document = (o: DocumentOptions) => html`<!doctype html>
 	<script type="module" src="${o.assets('datastar.js')}"></script>
 	<script type="speculationrules">{"prefetch":[{"where":{"href_matches":"/*"},"eagerness":"moderate"}]}</script>
 </head>
-<body data-signals="${JSON.stringify({ v: o.live?.version ?? '', me: o.me ?? '', _drawer: false, _copied: false, _focused: '', _picked: '' })}">
+<body data-signals="${JSON.stringify({ v: o.live?.version ?? '', me: o.me ?? '', _drawer: false, _copied: false, _focused: '', _picked: '', _writing: false, ...COMPOSER })}">
 	<a class="skip" href="#main">Skip to content</a>
 	<div class="shell">
 		${o.side ? sidebar(o.side) : html`<aside></aside>`}
