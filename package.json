@@ -1,0 +1,26 @@
+{
+	"name": "colifori-datastar",
+	"version": "0.0.1",
+	"private": true,
+	"type": "module",
+	"description": "Colifori's read-only forum, rebuilt with Datastar",
+	"license": "Unlicense",
+	"packageManager": "pnpm@10.28.0",
+	"engines": {
+		"node": ">=22.18"
+	},
+	"scripts": {
+		"dev": "node --env-file-if-exists=.env --watch src/server.ts",
+		"start": "node src/server.ts",
+		"check": "tsc",
+		"test": "node --test test/*.test.ts"
+	},
+	"dependencies": {
+		"@hono/node-server": "^2.2.0",
+		"hono": "^5.0.7"
+	},
+	"devDependencies": {
+		"@types/node": "^22.20.8",
+		"typescript": "^6.0.3"
+	}
+}
