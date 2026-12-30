@@ -1,5 +1,6 @@
 // Keeps the busiest pages in the shared read cache, so a visitor never waits on a cold read from Colibri:
-// once when the server starts, then every few minutes.
+// once when the server starts, then every few minutes while anyone is reading. Without readers it goes quiet, so
+// a host that puts idle services to sleep (Railway) can do so.
 import { publicForum } from './lib/forum.ts';
 import { channelHref, threadHref } from './lib/space.ts';
 import { pageAt } from './pages.ts';
@@ -26,7 +27,14 @@ async function warm() {
 	}
 }
 
+let read = false;
+/** Called for every page someone opens. */
+export const someoneReads = () => { read = true; };
+
 export function startWarming() {
 	void warm();
-	setInterval(warm, EVERY_MS).unref();
+	setInterval(() => {
+		if (read) void warm();
+		read = false;
+	}, EVERY_MS).unref();
 }

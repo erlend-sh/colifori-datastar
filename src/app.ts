@@ -11,6 +11,7 @@ import { publicForum } from './lib/forum.ts';
 import { FOLD, SIDE_ALL, localPath, parseFold } from './lib/sidebar.ts';
 import { stream, versionOf } from './lib/live.ts';
 import { document, sidebar, type SidebarState } from './views/shell.ts';
+import { someoneReads } from './warm.ts';
 import { errorPage, pageAt, type Page } from './pages.ts';
 
 // The static files, held in memory and served at an address that changes with their content.
@@ -104,7 +105,10 @@ async function show(c: Context, page: Page, status = 200) {
 	}).text, status as 200);
 }
 
-app.get('*', async (c) => show(c, await pageAt(new URL(c.req.url))));
+app.get('*', async (c) => {
+	someoneReads();
+	return show(c, await pageAt(new URL(c.req.url)));
+});
 
 app.notFound((c) => show(c, errorPage(404, ''), 404) as Promise<Response>);
 
