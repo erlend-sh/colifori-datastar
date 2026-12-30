@@ -38,7 +38,7 @@ Measured on the two Railway sites on 2026-12-30, in Chromium, for the index and 
 | HTML, compressed | 10–12 KB | 18–40 KB |
 | Requests on first load | 7 | 29 |
 | Quiet page left open for 30 s | nothing beyond the open stream | 15 requests, 190–500 KB |
-| Runtime packages | 2 | 14 |
+| Runtime packages | 2 | 15 |
 | Build step | none | Vite |
 | Source for these pages, including CSS | about 2,200 lines | about 2,600 lines |
 
